@@ -1867,7 +1867,10 @@ or there is a bug in Chronos. Please report at https://github.com/broadinstitute
 						for key in self.keys
 				}
 
-				library_data_size = {key: library_n_guides[key]*library_n_lines[key] for key in self.keys}
+				library_data_size = {
+					key: library_n_guides[key] * library_n_lines[key] * gene_presence_indicator[key]
+					for key in self.keys
+				}
 
 
 				_library_data_size = {key: tf.constant(val, dtype=dtype, name="library_data_size_%s" % key)
@@ -1875,7 +1878,7 @@ or there is a bug in Chronos. Please report at https://github.com/broadinstitute
 										}
 
 				_library_data_total_size = tf.constant(
-					sum([val for val in library_data_size.values()]),
+					np.maximum(sum([val for val in library_data_size.values()]), 1.0),
 					 dtype=dtype, name="library_data_size_summed"
 				)
 
@@ -1884,7 +1887,7 @@ or there is a bug in Chronos. Please report at https://github.com/broadinstitute
 					for key, v in v_library_effect.items()
 				}
 				_library_effect_mean = tf.add_n([
-					   _library_data_size[key] * v_library_effect[key] 
+					   _library_data_size[key] * _library_effect_indicated[key] 
 					for key in self.keys
 				]) / _library_data_total_size
 
@@ -2584,7 +2587,7 @@ your data" % (sorted(library_effect.columns), missing)
 		mask = {}
 		for cell in self.all_cells:
 			libraries = [key for key in self.keys if cell in self.cells[key]]
-			covered_genes = sorted(set.intersection(*[set(self.genes[key]) for key in libraries]))
+			covered_genes = sorted(set().union(*(self.genes[key] for key in libraries)))
 			mask[cell] = pd.Series(1, index=covered_genes, dtype=self.np_dtype)  
 		# mask must be constructed so cell lines not present in original data are not NAed
 		mask = pd.DataFrame(mask)\
@@ -2598,7 +2601,7 @@ your data" % (sorted(library_effect.columns), missing)
 		self.mask_count = mask_count
 
 		# want to use the gene_effect matrix and not v_mean_effect's mean because the training data's masking is relevant
-		means = gene_effect.mean().reindex(index=self.all_genes).values.reshape(1, -1)
+		means = gene_effect.mean().reindex(index=self.all_genes).fillna(0).values.reshape(1, -1)
 		self.sess.run(self.v_mean_effect.assign(means))
 		
 		self.guide_efficacy = guide_efficacy
